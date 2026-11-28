@@ -32,9 +32,11 @@ import Resumen from './pantallas/Resumen.jsx';
 import Productos from './pantallas/Productos.jsx';
 import Guisados from './pantallas/Guisados.jsx';
 import Catalogo from './pantallas/Catalogo.jsx';
+import Informe from './pantallas/Informe.jsx';
 
 const PESTANAS = [
   { id: 'resumen', nombre: 'Resumen' },
+  { id: 'informe', nombre: 'Informe' },
   { id: 'productos', nombre: 'Productos' },
   { id: 'guisados', nombre: 'Guisados' },
   { id: 'catalogo', nombre: 'Catálogo' },
@@ -70,9 +72,14 @@ function Cargando({ texto }) {
 // "Datos". En celular no: ahí va solo el isotipo, que es la pieza que sigue
 // siendo reconocible a 28 píxeles, y el nombre de la app se cae porque compite
 // con la fecha de corte, que sí es información.
+// La clase 'dc-no-imprimir' la usa la hoja de estilos de papel que vive en
+// Informe.jsx: al imprimir el informe, el encabezado y las pestañas son
+// navegación, no información, y estorban en la hoja. Las reglas solo existen
+// mientras esa pantalla está montada, así que imprimir cualquier otra pestaña
+// sigue saliendo completa.
 function Encabezado({ perfil, cobertura, onSalir, onRefrescar, refrescando, esAncho }) {
   return (
-    <div style={encabezado}>
+    <div className="dc-no-imprimir" style={encabezado}>
       <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: '11px' }}>
         {esAncho ? <Imagotipo alto={30} /> : <Isotipo alto={28} />}
         <div style={{ borderLeft: `1px solid ${C.negroSuave}`, paddingLeft: '11px' }}>
@@ -250,7 +257,7 @@ export default function App() {
   const marco = (contenido) => (
     <>
       <style>{FUENTES}</style>
-      <div style={pagina(esAncho)}>
+      <div className="dc-pagina" style={pagina(esAncho)}>
         <Encabezado perfil={perfil} cobertura={cobertura} onSalir={salir}
                     onRefrescar={() => recargar()} refrescando={refrescando}
                     esAncho={esAncho} />
@@ -290,14 +297,14 @@ export default function App() {
   return (
     <>
       <style>{FUENTES}</style>
-      <div style={pagina(esAncho)}>
+      <div className="dc-pagina" style={pagina(esAncho)}>
         <Encabezado perfil={perfil} cobertura={cobertura} onSalir={salir}
                     onRefrescar={() => recargar()} refrescando={refrescando}
                     esAncho={esAncho} />
         {/* Las pestañas y el selector se pegan arriba JUNTOS, dentro de un
             solo contenedor. Por separado los dos pedirían top:0 y se
             encimarían al hacer scroll. */}
-        <div style={{ position: 'sticky', top: 0, zIndex: 9 }}>
+        <div className="dc-no-imprimir" style={{ position: 'sticky', top: 0, zIndex: 9 }}>
           <Pestanas actual={pestana} ir={setPestana} puedeImportar={puedeImportar} />
           {enTablero && rango && (
             <SelectorPeriodo rango={rango} setRango={setRango}
@@ -333,6 +340,10 @@ export default function App() {
         {datos && rango && pestana === 'resumen' && (
           <Resumen dias={datos.dias} esAncho={esAncho}
                    rango={rango} ultimoDato={ultimoDato} />
+        )}
+        {datos && rango && pestana === 'informe' && (
+          <Informe dias={datos.dias} rango={rango} ultimoDato={ultimoDato}
+                   esAncho={esAncho} perfil={perfil} />
         )}
         {datos && rango && pestana === 'productos' && (
           <Productos rango={rango} esAncho={esAncho} />
