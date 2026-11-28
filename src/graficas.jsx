@@ -473,7 +473,10 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
   const w = W - M.izquierda - M.derecha;
   const h = H - M.arriba - M.abajo;
 
-  const max = Math.max(...puntos.flatMap((p) => series.map((s) => p[s] || 0)));
+  // Los nulos no cuentan para la escala: un mes sin dato no es un mes en cero.
+  const valores = puntos.flatMap((p) => series.map((s) => p[s]))
+    .filter((v) => v !== null && v !== undefined && isFinite(v));
+  const max = valores.length ? Math.max(...valores) : 0;
   const { tope, marcas } = escalaY(max);
   const px = (i) => M.izquierda + (puntos.length > 1 ? (i / (puntos.length - 1)) * w : w / 2);
   const py = (v) => M.arriba + h - (v / tope) * h;
@@ -498,21 +501,50 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
           </g>
         ))}
 
-        {series.map((s, si) => (
-          <polyline key={s}
-            points={puntos.map((p, i) => `${px(i)},${py(p[s] || 0)}`).join(' ')}
-            fill="none" stroke={SERIES[si % SERIES.length]} strokeWidth="2"
-            strokeLinejoin="round" strokeLinecap="round" />
-        ))}
+        {/* Cada serie se parte en tramos, saltándose los meses sin dato. Antes
+            era una sola polilínea con `p[s] || 0`, y un mes faltante dibujaba
+            un pico hasta el suelo: el ojo lee eso como "ese mes se dejó de
+            vender", cuando lo que pasa es que no se sabe. Un hueco no miente.
+            Un tramo de un solo punto se dibuja como círculo, porque una
+            polilínea de un punto no pinta nada. */}
+        {series.map((s, si) => {
+          const color = SERIES[si % SERIES.length];
+          const tramos = [];
+          let actual = [];
+          puntos.forEach((p, i) => {
+            const v = p[s];
+            if (v === null || v === undefined || !isFinite(v)) {
+              if (actual.length) { tramos.push(actual); actual = []; }
+            } else {
+              actual.push([px(i), py(v)]);
+            }
+          });
+          if (actual.length) tramos.push(actual);
+          return (
+            <g key={s}>
+              {tramos.map((t, ti) => (t.length === 1
+                ? <circle key={ti} cx={t[0][0]} cy={t[0][1]} r="2.5" fill={color} />
+                : <polyline key={ti}
+                    points={t.map(([x, y]) => `${x},${y}`).join(' ')}
+                    fill="none" stroke={color} strokeWidth="2"
+                    strokeLinejoin="round" strokeLinecap="round" />
+              ))}
+            </g>
+          );
+        })}
 
         {activo !== null && (
           <>
             <line x1={px(activo)} x2={px(activo)} y1={M.arriba} y2={M.arriba + h}
                   stroke={C.tinta4} strokeWidth="1" />
-            {series.map((s, si) => (
-              <circle key={s} cx={px(activo)} cy={py(puntos[activo][s] || 0)} r="4.5"
-                      fill={SERIES[si % SERIES.length]} stroke={C.tarjeta} strokeWidth="2" />
-            ))}
+            {series.map((s, si) => {
+              const v = puntos[activo][s];
+              if (v === null || v === undefined || !isFinite(v)) return null;
+              return (
+                <circle key={s} cx={px(activo)} cy={py(v)} r="4.5"
+                        fill={SERIES[si % SERIES.length]} stroke={C.tarjeta} strokeWidth="2" />
+              );
+            })}
           </>
         )}
 
@@ -534,7 +566,8 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
             <div key={s} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ width: '8px', height: '8px', borderRadius: '2px',
                              background: SERIES[si % SERIES.length], flex: 'none' }} />
-              {s} · {puntos[activo][s]}{sufijo}
+              {s} · {puntos[activo][s] === null || puntos[activo][s] === undefined
+                ? 'sin dato' : `${puntos[activo][s]}${sufijo}`}
             </div>
           ))}
         </Globo>

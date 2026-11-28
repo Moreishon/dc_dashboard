@@ -348,23 +348,52 @@ export function participacionGuisados(filas, periodo, cuantos = 8) {
  *
  * Que la Deshebrada sea la número uno ya se sabe. Lo que no se ve en ningún
  * lado es si está ganando o perdiendo terreno.
+ *
+ * Dos reglas que parecen detalles y no lo son
+ * -------------------------------------------
+ * **Los cinco principales se eligen en el último mes CON DATOS**, no en el
+ * último mes de la lista. La diferencia importa porque las dos fuentes no van
+ * al mismo paso: la lista de meses sale de la tabla diaria, que se actualiza en
+ * cada importación, y estas filas salen de una vista materializada, que solo
+ * cambia cuando alguien la refresca. Basta un mes que la tabla tenga y el
+ * agregado no para que el último mes salga vacío; eligiendo ahí, no se
+ * encontraba ningún guiso principal y se borraba el año entero. Un mes
+ * faltante tumbaba los doce. Pasó de verdad.
+ *
+ * **Un mes sin datos vale null, no cero.** Cero es una afirmación —"ese mes la
+ * Deshebrada fue el 0% de los guisos"— y es falsa: lo que ocurre es que no se
+ * sabe. La gráfica dibuja un hueco y la tabla un guion, que es lo honesto.
+ * Dibujar la línea cayendo a cero haría ver una catástrofe donde solo hay un
+ * agregado sin refrescar.
  */
 export function evolucionGuisados(filas, periodos, cuantos = 5) {
-  const ultimo = periodos[periodos.length - 1];
-  const top = participacionGuisados(filas, ultimo, cuantos).filas
-    .filter((f) => f.guisado !== 'Otros')
-    .map((f) => f.guisado);
-
   const porPeriodo = new Map();
   for (const f of filas) {
     if (!porPeriodo.has(f.periodo)) porPeriodo.set(f.periodo, []);
     porPeriodo.get(f.periodo).push(f);
   }
 
+  const hayDatos = (p) => (porPeriodo.get(p) || []).length > 0;
+  const ultimo = [...periodos].reverse().find(hayDatos);
+
+  // Sin un solo mes con datos no hay de dónde sacar los principales. Se
+  // devuelven los periodos marcados, para que la pantalla pueda decir qué pasa
+  // en vez de enseñar una gráfica vacía que se lee como "no vendiste guisados".
+  if (!ultimo) return periodos.map((periodo) => ({ periodo, total: 0, sinDatos: true }));
+
+  const top = participacionGuisados(filas, ultimo, cuantos).filas
+    .filter((f) => f.guisado !== 'Otros')
+    .map((f) => f.guisado);
+
   return periodos.map((periodo) => {
     const delMes = porPeriodo.get(periodo) || [];
     const total = delMes.reduce((s, f) => s + num(f.unidades_atribuidas), 0);
     const punto = { periodo, total: n2(total) };
+    if (!delMes.length) {
+      punto.sinDatos = true;
+      for (const g of top) punto[g] = null;
+      return punto;
+    }
     for (const g of top) {
       const f = delMes.find((x) => x.guisado === g);
       const u = f ? num(f.unidades_atribuidas) : 0;
