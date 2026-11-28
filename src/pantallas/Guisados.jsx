@@ -111,8 +111,23 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
     // aquí el grano SÍ es el mes, y son doce puntos fijos.
     const ultimos = (periodos || []).slice(-12);
     const evo = evolucionGuisados(guisadoMes || [], ultimos, 5);
-    const series = Object.keys(evo[evo.length - 1] || {})
-      .filter((k) => k !== 'periodo' && k !== 'total');
+
+    // Las series se leen del primer punto que SÍ tenga datos. Tomarlas del
+    // último punto era el error: si ese mes venía vacío, salían cero series y
+    // la gráfica se iba en blanco completa.
+    const conSeries = evo.find((p) => !p.sinDatos) || {};
+    const series = Object.keys(conSeries)
+      .filter((k) => k !== 'periodo' && k !== 'total' && k !== 'sinDatos');
+
+    // Los meses que el tablero conoce y el agregado mensual todavía no.
+    //
+    // No es una rareza teórica: la lista de meses sale de dc_ventas_dia, que es
+    // una tabla y se actualiza al importar, mientras que estas filas salen de
+    // dc_m_guisado_mes, que es una vista materializada y solo cambia cuando
+    // alguien la refresca. Importar sin refrescar deja justo este desajuste, y
+    // antes se veía como una gráfica vacía sin explicación.
+    const mesesDelAgregado = new Set((guisadoMes || []).map((f) => f.periodo));
+    const atrasados = ultimos.filter((p) => !mesesDelAgregado.has(p));
 
     const extras = (datos.mods || [])
       .filter((m) => m.tipo === 'EXTRA')
@@ -129,7 +144,7 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
         ...p, etiqueta: nombreMes(p.periodo),
         corta: nombreMes(p.periodo).slice(0, 3),
       })),
-      series,
+      series, atrasados,
       extras,
       porciones: extras.reduce((s, f) => s + f.veces, 0),
       pedidos: extras.reduce((s, f) => s + f.renglones, 0),
@@ -220,11 +235,44 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
 
       <Tarjeta titulo="Cómo se mueven"
                sub="Los cinco principales, mes a mes, a lo largo del último año. Que la Deshebrada sea la número uno ya lo sabes; lo que no se ve en ningún lado es si está ganando o perdiendo terreno.">
-        <Lineas puntos={calc.evo} series={calc.series} alto={260} />
-        <Numeros filas={[...calc.evo].reverse()} columnas={[
-          { titulo: 'Mes', valor: (f) => f.etiqueta },
-          ...calc.series.map((s) => ({ titulo: s, valor: (f) => `${f[s]}%` })),
-        ]} />
+        {calc.series.length === 0 ? (
+          // Una gráfica vacía se lee como "no vendiste guisados", que es
+          // justo lo contrario de lo que pasa. Mejor decirlo con letras.
+          <div style={nota('aviso')}>
+            <b>El agregado mensual de guisados está vacío.</b> No es que no se
+            hayan vendido: esta gráfica se alimenta de{' '}
+            <code>dc_m_guisado_mes</code>, una vista materializada que hay que
+            refrescar. Corre <code>select dc_refrescar_agregados();</code> en
+            Supabase —o vuelve a importar— y aparece. El resto de esta pantalla
+            no depende de ella y sigue siendo correcto.
+          </div>
+        ) : (
+          <>
+            <Lineas puntos={calc.evo} series={calc.series} alto={260} />
+            <Numeros filas={[...calc.evo].reverse()} columnas={[
+              { titulo: 'Mes', valor: (f) => f.etiqueta },
+              // Un mes sin dato va con guion, nunca con 0%: cero sería una
+              // afirmación falsa sobre un mes del que no sabemos nada.
+              ...calc.series.map((s) => ({
+                titulo: s,
+                valor: (f) => (f[s] === null || f[s] === undefined ? '—' : `${f[s]}%`),
+              })),
+            ]} />
+          </>
+        )}
+
+        {calc.atrasados.length > 0 && calc.series.length > 0 && (
+          <div style={{ ...nota('aviso'), marginTop: '14px', marginBottom: 0 }}>
+            <b>Faltan datos de {calc.atrasados.map(nombreMes).join(', ')}.</b>{' '}
+            El tablero ya tiene ventas de{' '}
+            {calc.atrasados.length === 1 ? 'ese mes' : 'esos meses'}, pero el
+            agregado mensual de guisados todavía no: esa vista se refresca
+            aparte, no al importar. La gráfica los deja en hueco en vez de
+            dibujarlos en cero, que sería decir que no se vendió nada. Para
+            llenarlos, corre <code>select dc_refrescar_agregados();</code> en
+            Supabase y dale a Refrescar aquí arriba.
+          </div>
+        )}
       </Tarjeta>
 
       <div style={nota('aviso')}>

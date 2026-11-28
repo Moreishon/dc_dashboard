@@ -251,8 +251,13 @@ export default function Resumen({ dias, esAncho, rango, ultimoDato }) {
         </div>
       </Tarjeta>
 
-      {/* ── el periodo seleccionado ── */}
-      <div style={tarjeta()}>
+      {/* ── el periodo seleccionado ──
+           El id lo usa la prueba del Informe: esa pantalla recalcula las mismas
+           cifras por su cuenta, y lo único imperdonable sería que las dos
+           pantallas enseñaran números distintos para el mismo periodo. Con el
+           id, la prueba puede comparar tarjeta contra tarjeta en vez de
+           adivinar cuál de los dos "Recibos" de la pantalla es este. */}
+      <div id="res-periodo" style={tarjeta()}>
         <div style={{ fontSize: '10.5px', color: C.tinta4, textTransform: 'uppercase',
                       letterSpacing: '0.09em', fontWeight: 700, marginBottom: '14px' }}>
           {rangoLegible(rango.desde, rango.hasta)}
