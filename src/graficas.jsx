@@ -23,10 +23,12 @@
 import { useState, useRef } from 'react';
 import { C, pesos, numero } from './estilo.js';
 
-// Arranca con el naranja de la marca y sigue con hues que ningún ojo confunde
-// entre sí. El dorado es más oscuro que el #FCCA3D de la marca a propósito: ese
-// es demasiado claro para verse como línea sobre blanco.
-export const SERIES = ['#ED6B1F', '#2a78d6', '#1baf7a', '#D9A21A', '#4a3aa7', '#e87ba4'];
+// La paleta vive en colores.js, junto con la regla de a quién le toca cada
+// ranura. Aquí solo se reexporta para no romper lo que ya la importaba de este
+// archivo. Si buscas POR QUÉ son cinco y no seis, está explicado allá.
+import { PALETA, GRIS } from './colores.js';
+export { PALETA as SERIES, GRIS };
+const SERIES = PALETA;
 const REJILLA = '#EDE4DC';
 const APAGADO = '#D8CABF';
 
@@ -436,7 +438,11 @@ export function Barras({ datos, formato = numero, alto = 20, maximo = null }) {
           </div>
           <div style={{ height: `${alto * 0.4}px`, background: C.papelHondo,
                         borderRadius: '4px', overflow: 'hidden' }}>
-            <div style={{
+            {/* data-serie no es adorno: es lo que deja comprobar desde una
+                prueba que cada cosa conserva SU color al cambiar de periodo.
+                Sin esto habría que adivinar la barra por su posición, que es
+                justo lo que dejó de ser fiable. */}
+            <div data-serie={d.etiqueta} style={{
               width: `${tope ? Math.max(1.5, (d.valor / tope) * 100) : 0}%`,
               height: '100%', background: d.color || SERIES[0],
               borderRadius: '4px',
@@ -459,11 +465,19 @@ export function Barras({ datos, formato = numero, alto = 20, maximo = null }) {
  * Varias series comparables en la misma escala. Se usa para la participación
  * de guisados, donde todas son porcentajes del mismo total.
  *
- * Máximo seis series: más allá los colores dejan de distinguirse aunque se
- * vean distintos en pantalla, sobre todo para quien no distingue bien el rojo
- * y el verde. Lo que sobra se junta en "Otros" antes de llegar aquí.
+ * Máximo cinco series, que es lo que la paleta puede distinguir de verdad —el
+ * porqué está medido en colores.js—. Lo que sobra se junta en "Otros" antes de
+ * llegar aquí.
  */
-export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
+/**
+ * `color` recibe una función nombre→color. Sin ella cae al orden de la paleta,
+ * que sirve cuando las series no son entidades reconocibles (una media móvil,
+ * por ejemplo). Cuando SÍ lo son —un guisado, una sección del menú— hay que
+ * pasarla: si no, cambiar de periodo reordena las series y cada cosa cambia de
+ * color, que es justo lo que no debe pasar.
+ */
+export function Lineas({ puntos, series, alto = 240, sufijo = '%', color }) {
+  const colorDe = (s, i) => (color ? color(s) : SERIES[i % SERIES.length]);
   const [activo, setActivo] = useState(null);
   const caja = useRef(null);
   if (!puntos?.length || !series?.length) return <Vacio alto={alto} />;
@@ -508,7 +522,7 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
             Un tramo de un solo punto se dibuja como círculo, porque una
             polilínea de un punto no pinta nada. */}
         {series.map((s, si) => {
-          const color = SERIES[si % SERIES.length];
+          const tono = colorDe(s, si);
           const tramos = [];
           let actual = [];
           puntos.forEach((p, i) => {
@@ -521,12 +535,12 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
           });
           if (actual.length) tramos.push(actual);
           return (
-            <g key={s}>
+            <g key={s} data-serie={s}>
               {tramos.map((t, ti) => (t.length === 1
-                ? <circle key={ti} cx={t[0][0]} cy={t[0][1]} r="2.5" fill={color} />
+                ? <circle key={ti} cx={t[0][0]} cy={t[0][1]} r="2.5" fill={tono} />
                 : <polyline key={ti}
                     points={t.map(([x, y]) => `${x},${y}`).join(' ')}
-                    fill="none" stroke={color} strokeWidth="2"
+                    fill="none" stroke={tono} strokeWidth="2"
                     strokeLinejoin="round" strokeLinecap="round" />
               ))}
             </g>
@@ -542,7 +556,7 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
               if (v === null || v === undefined || !isFinite(v)) return null;
               return (
                 <circle key={s} cx={px(activo)} cy={py(v)} r="4.5"
-                        fill={SERIES[si % SERIES.length]} stroke={C.tarjeta} strokeWidth="2" />
+                        fill={colorDe(s, si)} stroke={C.tarjeta} strokeWidth="2" />
               );
             })}
           </>
@@ -565,7 +579,7 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
           {series.map((s, si) => (
             <div key={s} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ width: '8px', height: '8px', borderRadius: '2px',
-                             background: SERIES[si % SERIES.length], flex: 'none' }} />
+                             background: colorDe(s, si), flex: 'none' }} />
               {s} · {puntos[activo][s] === null || puntos[activo][s] === undefined
                 ? 'sin dato' : `${puntos[activo][s]}${sufijo}`}
             </div>
@@ -573,9 +587,7 @@ export function Lineas({ puntos, series, alto = 240, sufijo = '%' }) {
         </Globo>
       )}
 
-      <Leyenda items={series.map((s, si) => ({
-        nombre: s, color: SERIES[si % SERIES.length],
-      }))} />
+      <Leyenda items={series.map((s, si) => ({ nombre: s, color: colorDe(s, si) }))} />
     </div>
   );
 }
