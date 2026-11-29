@@ -23,7 +23,8 @@ import { useMemo, useState, useEffect } from 'react';
 import { comparaciones } from '../rango.js';
 import { evolucionGuisados } from '../analisis.js';
 import { traerGuisadosRango, traerModificadoresRango } from '../datos.js';
-import { Barras, Lineas, Numeros, Delta, SERIES } from '../graficas.jsx';
+import { Barras, Lineas, Numeros, Delta } from '../graficas.jsx';
+import { hacerColorDeGuisado, GRIS } from '../colores.js';
 import {
   C, tarjeta, tituloTarjeta, nota, rejilla,
   pesos, numero, nombreMes, rangoLegible,
@@ -129,6 +130,13 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
     const mesesDelAgregado = new Set((guisadoMes || []).map((f) => f.periodo));
     const atrasados = ultimos.filter((p) => !mesesDelAgregado.has(p));
 
+    // Un solo color por guisado para TODA la pantalla, sacado del histórico
+    // completo y no del periodo elegido. Así la Deshebrada es del mismo color
+    // en la barra de arriba y en la línea de abajo, y sigue siéndolo cuando
+    // cambias de semana. Antes el color salía del lugar en la lista y se movía
+    // con cada filtro.
+    const colorDeGuisado = hacerColorDeGuisado(guisadoMes || []);
+
     const extras = (datos.mods || [])
       .filter((m) => m.tipo === 'EXTRA')
       .map((m) => ({
@@ -144,7 +152,7 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
         ...p, etiqueta: nombreMes(p.periodo),
         corta: nombreMes(p.periodo).slice(0, 3),
       })),
-      series, atrasados,
+      series, atrasados, colorDeGuisado,
       extras,
       porciones: extras.reduce((s, f) => s + f.veces, 0),
       pedidos: extras.reduce((s, f) => s + f.renglones, 0),
@@ -168,7 +176,6 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
   // Productos. Aquí se mide en PUNTOS, no en por ciento: pasar de 18% a 16% de
   // participación es −2 puntos. Decir "−2%" sería otra cifra y otra cosa.
   const barras = calc.part.filas.map((f) => {
-    const iSerie = calc.series.indexOf(f.guisado);
     const antes = calc.mapaAntes.get(f.guisado);
     // 'Otros' NO se compara: agrupa guisados distintos en cada periodo.
     const mueve = (f.guisado !== 'Otros' && antes !== undefined && calc.hayAntes)
@@ -176,7 +183,7 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
     return {
       etiqueta: f.guisado,
       valor: f.participacion,
-      color: iSerie >= 0 ? SERIES[iSerie] : '#BCADA2',
+      color: f.guisado === 'Otros' ? GRIS : calc.colorDeGuisado(f.guisado),
       nota: (
         <span style={{ display: 'inline-flex', alignItems: 'center',
                        gap: '6px', flexWrap: 'wrap' }}>
@@ -220,8 +227,11 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
         ))}
       </div>
 
+      {/* La nota del color no es un detalle de diseño: sin ella, ver el quinto
+          en gris y el sexto con color se lee como un error. Es justo lo
+          contrario — el color viene del histórico, no de este periodo. */}
       <Tarjeta titulo="Participación del periodo"
-               sub="Porcentaje de las unidades con guisado. Un pedido con dos guisos se reparte entre los dos, por eso cierran en 100%.">
+               sub="Porcentaje de las unidades con guisado. Un pedido con dos guisos se reparte entre los dos, por eso cierran en 100%. Los cinco guisados más vendidos de todo el histórico llevan color fijo —el mismo aquí y en la gráfica de abajo, y el mismo cambies el periodo que cambies—; los demás van en gris.">
         <Barras datos={barras} formato={(v) => `${v}%`} />
         <Numeros filas={calc.part.filas} columnas={[
           { titulo: 'Guisado', valor: (f) => f.guisado },
@@ -248,7 +258,8 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
           </div>
         ) : (
           <>
-            <Lineas puntos={calc.evo} series={calc.series} alto={260} />
+            <Lineas puntos={calc.evo} series={calc.series} alto={260}
+                    color={calc.colorDeGuisado} />
             <Numeros filas={[...calc.evo].reverse()} columnas={[
               { titulo: 'Mes', valor: (f) => f.etiqueta },
               // Un mes sin dato va con guion, nunca con 0%: cero sería una
@@ -288,7 +299,9 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
         {calc.extras.length ? (
           <>
             <Barras datos={calc.extras.slice(0, 10).map((f) => ({
-              etiqueta: f.modificador, valor: f.veces, color: SERIES[2],
+              // Sin color de identidad: son extras, no guisados, y el
+              // nombre va escrito al lado. La barra aquí mide, no identifica.
+              etiqueta: f.modificador, valor: f.veces,
               nota: `en ${numero(f.renglones)} pedidos`,
             }))} formato={numero} />
             <Numeros filas={calc.extras} columnas={[

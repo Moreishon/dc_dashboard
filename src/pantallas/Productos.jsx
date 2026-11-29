@@ -18,7 +18,8 @@
 import { useMemo, useState, useEffect } from 'react';
 import { comparaciones, cuantosDias } from '../rango.js';
 import { traerProductosRango, traerExtrasRango } from '../datos.js';
-import { Barras, Numeros, Delta, SERIES } from '../graficas.jsx';
+import { Barras, Numeros, Delta } from '../graficas.jsx';
+import { colorDeSeccion, GRIS } from '../colores.js';
 import {
   C, tarjeta, tituloTarjeta, nota, rejilla, pastilla,
   pesos, pesosExactos, numero, rangoLegible,
@@ -224,15 +225,16 @@ function TopPorCategoria({ categorias, esAncho, alElegir }) {
     <div style={{ display: 'grid', gap: '14px',
                   gridTemplateColumns: esAncho
                     ? 'repeat(auto-fit, minmax(260px, 1fr))' : '1fr' }}>
-      {categorias.map((c, i) => (
+      {categorias.map((c) => (
         <div key={c.categoria} style={{
           border: `1px solid ${C.linea}`, borderRadius: '12px', padding: '13px 14px',
         }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px',
                         marginBottom: '9px' }}>
+            {/* El mismo color que en la gráfica de arriba, y por el mismo
+                motivo: viene de la sección, no de su lugar en la lista. */}
             <span style={{ width: '9px', height: '9px', borderRadius: '3px',
-                           flex: 'none',
-                           background: i < SERIES.length ? SERIES[i] : '#BCADA2' }} />
+                           flex: 'none', background: colorDeSeccion(c.categoria) }} />
             <button onClick={() => alElegir(c.categoria)}
               style={{ background: 'none', border: 'none', padding: 0,
                        cursor: 'pointer', fontFamily: 'inherit',
@@ -647,16 +649,25 @@ export default function Productos({ rango, esAncho }) {
           {calc.hayCategorias && (
             <Tarjeta titulo="De dónde sale el dinero"
                      sub="Las secciones del menú en el periodo. Es el reparto completo — no cambia cuando filtras abajo, para que siempre se pueda ver contra el total.">
-              {/* Nunca se repite un color. La paleta tiene seis y las secciones
-                  pueden ser más: de la séptima en adelante van en gris, que es
-                  honesto —"esta no tiene identidad propia"— mientras que volver
-                  a empezar la paleta haría que Extras se viera igual que
-                  Antojitos y se leyeran como lo mismo. */}
-              <Barras datos={calc.categorias.map((c, i) => ({
+              {/* El color lo da la SECCIÓN, no el lugar en la gráfica. Antes
+                  salía del índice y, como las barras van ordenadas por ventas,
+                  cambiar de periodo le cambiaba el color a todo: Antojitos era
+                  naranja en la semana y Clásicos en el mes. El ojo usa el color
+                  para reconocer, así que eso no era decoración inofensiva.
+
+                  Son cinco colores y gris para el resto, y es un límite medido,
+                  no una opinión: con seis solo hay cuatro combinaciones que
+                  pasen la prueba de daltonismo, y todas necesitan dos rosas
+                  casi iguales. Está en colores.js con el detalle.
+
+                  'Sin categoría' va en gris como las demás sin ranura. En rojo
+                  —como estaba— se confundía con el naranja de la marca a ΔE 9.6
+                  y encima el rojo significa error en toda la app. */}
+              <Barras datos={calc.categorias.map((c) => ({
                 etiqueta: c.categoria,
                 valor: c.ingresos,
-                color: c.categoria === 'Sin categoría' ? C.rojo
-                     : i < SERIES.length ? SERIES[i] : '#BCADA2',
+                color: c.categoria === 'Sin categoría' ? GRIS
+                     : colorDeSeccion(c.categoria),
                 nota: `${numero(c.unidades)} unidades · ${c.productos} productos · ${
                   calc.totalPeriodo ? Math.round((c.ingresos / calc.totalPeriodo) * 100) : 0}% de las ventas`,
               }))} formato={pesos} />
@@ -742,7 +753,10 @@ export default function Productos({ rango, esAncho }) {
                        : `${categoria} · los que más se venden`}
                      sub="Por unidades. No es la misma lista que la de arriba, y esa diferencia es la información.">
               <Barras datos={calc.porVolumen.slice(0, 10).map((p) => ({
-                etiqueta: p.producto, valor: +p.unidades, color: SERIES[1],
+                // Sin color de identidad a propósito: son diez productos
+                // distintos cada vez y solo hay cinco ranuras. Aquí la barra
+                // mide, no identifica — el nombre va escrito al lado.
+                etiqueta: p.producto, valor: +p.unidades,
                 nota: pesos(p.ingresos),
               }))} formato={numero} />
               <Numeros filas={calc.porVolumen} columnas={[
