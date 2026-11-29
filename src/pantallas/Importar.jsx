@@ -21,6 +21,7 @@ import { armarCatalogos, procesar, TIPOS_VALIDOS } from '../poster.js';
 import {
   traerCatalogos, traerPeriodos, importarMes, traerCobertura,
   guardarModificadores, guardarProductos,
+  AGREGADOS, refrescarAgregado, traerFrescura,
 } from '../datos.js';
 import {
   C, tarjeta, etiqueta, campo, boton, botonSecundario, botonApagado,
@@ -131,6 +132,95 @@ const AYUDA_TIPO = {
   AMBIGUO: 'Es guisado si va primero y extra si va después. Úsalo solo si de verdad depende del lugar.',
 };
 
+// =============================================================================
+// Los agregados mensuales
+// =============================================================================
+//
+// Va FUERA de Importar, como todo lo demás en este proyecto: un componente
+// definido adentro es un componente distinto en cada render, y React desmonta
+// lo que había. Aquí eso se vería como una barra de avance que se reinicia
+// sola.
+//
+// Lo que hace es el arreglo de un error de fondo: hasta hoy nada refrescaba las
+// vistas materializadas. Ni dc_importar_mes, ni la app. Corrieron el día de la
+// instalación y nunca más, así que cada importación dejaba la mitad del tablero
+// un mes más atrás que la otra, en silencio.
+// =============================================================================
+
+function Agregados({ estado, onRefrescar }) {
+  const { corriendo, hechos, actual, fallos, hecho, frescura } = estado;
+  const atrasados = (frescura || []).filter(
+    (f) => f.mes_en_ventas && f.mes_en_agregado && f.mes_en_agregado < f.mes_en_ventas);
+
+  return (
+    <div style={tarjeta()}>
+      <h2 style={{ fontSize: '17px', fontWeight: 600, marginBottom: '4px' }}>
+        Agregados mensuales
+      </h2>
+      <p style={{ fontSize: '13px', color: C.tinta3, marginBottom: '14px',
+                  lineHeight: 1.55 }}>
+        Las gráficas de mes a mes —la evolución de guisados, los precios
+        estimados de los extras— no leen de las ventas directamente, sino de un
+        resumen que hay que recalcular. Desde ahora se recalcula solo al
+        terminar de importar; este botón es para hacerlo a mano.
+      </p>
+
+      {atrasados.length > 0 && !corriendo && (
+        <div style={{ ...nota('aviso'), marginBottom: '14px' }}>
+          <b>Van atrasados.</b> Hay ventas hasta{' '}
+          {nombreMes(atrasados[0].mes_en_ventas)} y el resumen llega a{' '}
+          {nombreMes(atrasados[0].mes_en_agregado)}. Las cifras del periodo
+          elegido están bien; lo que se queda corto son las gráficas por mes.
+        </div>
+      )}
+
+      {corriendo && (
+        <div style={{ marginBottom: '12px' }}>
+          <div style={{ fontSize: '13.5px', color: C.tinta2, marginBottom: '8px' }}>
+            {actual} · {hechos} de {AGREGADOS.length}
+          </div>
+          <div style={{ height: '6px', background: C.papelHondo,
+                        borderRadius: '3px', overflow: 'hidden' }}>
+            <div style={{ width: `${(hechos / AGREGADOS.length) * 100}%`,
+                          height: '100%', background: C.naranja,
+                          transition: 'width .25s' }} />
+          </div>
+        </div>
+      )}
+
+      {/* Un fallo aquí NUNCA se pinta como error rojo: la importación ya quedó
+          bien y los datos están completos. Lo único que pasa es que una vista
+          de resumen no se recalculó, y se puede reintentar sin consecuencias. */}
+      {!corriendo && fallos.length > 0 && (
+        <div style={{ ...nota('aviso'), marginBottom: '14px' }}>
+          <b>{fallos.length === 1 ? 'Un resumen no se recalculó'
+                                  : `${fallos.length} resúmenes no se recalcularon`}.</b>{' '}
+          Tus ventas están completas y guardadas — esto es solo el recálculo.
+          Puedes volver a darle sin ningún riesgo.
+          <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+            {fallos.map((f) => (
+              <li key={f.nombre} style={{ fontSize: '12.5px', marginBottom: '2px' }}>
+                {f.nombre} — {f.error}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!corriendo && hecho && fallos.length === 0 && (
+        <div style={{ ...nota('bien'), marginBottom: '14px' }}>
+          Listo, los {AGREGADOS.length} resúmenes quedaron al día.
+        </div>
+      )}
+
+      <button onClick={onRefrescar} disabled={corriendo}
+              style={{ ...botonSecundario(), ...(corriendo ? botonApagado : {}) }}>
+        {corriendo ? 'Recalculando…' : 'Recalcular ahora'}
+      </button>
+    </div>
+  );
+}
+
 export default function Importar({ perfil, esAncho, cobertura, alImportar }) {
   const [etapa, setEtapa] = useState('elegir');
   const [error, setError] = useState('');
@@ -142,6 +232,9 @@ export default function Importar({ perfil, esAncho, cobertura, alImportar }) {
   const [tiposElegidos, setTiposElegidos] = useState({});
   const [prodsElegidos, setProdsElegidos] = useState({});
   const [guardandoCat, setGuardandoCat] = useState(false);
+  const [agregados, setAgregados] = useState({
+    corriendo: false, hechos: 0, actual: '', fallos: [], hecho: false, frescura: [],
+  });
 
   const archivoProductos = useRef(null);
   const archivoVentas = useRef(null);
@@ -168,10 +261,16 @@ export default function Importar({ perfil, esAncho, cobertura, alImportar }) {
     let vivo = true;
     (async () => {
       try {
-        const [cat, per] = await Promise.all([traerCatalogos(), traerPeriodos()]);
+        // La frescura va aparte y no puede tumbar lo demás: si 12_refrescar.sql
+        // no se ha corrido, la vista no existe y devuelve lista vacía. No
+        // saberlo es una molestia, no un error.
+        const [cat, per, fre] = await Promise.all([
+          traerCatalogos(), traerPeriodos(), traerFrescura().catch(() => []),
+        ]);
         if (!vivo) return;
         setCatalogos(armarCatalogos(cat.filasMods, cat.filasProds));
         setPeriodosBD(per);
+        setAgregados((a) => ({ ...a, frescura: fre }));
       } catch (e) {
         if (vivo) setError(e.message);
       }
@@ -315,11 +414,51 @@ export default function Importar({ perfil, esAncho, cobertura, alImportar }) {
     setAvance({ hechos: lectura.meses.length, total: lectura.meses.length, mes: '' });
 
     try { setPeriodosBD(await traerPeriodos()); } catch { /* no es grave */ }
-    // Esto le dice a la app que vuelva a traer TODO, no solo la fecha de corte.
-    // Antes solo se actualizaba la cobertura y el tablero seguía enseñando lo
-    // de antes: había que cerrar sesión y volver a entrar para ver lo subido.
-    alImportar?.();
+
+    // Se pasa a 'hecho' ANTES de recalcular los resúmenes, no después. La
+    // importación ya terminó y es lo que el usuario está esperando ver; dejarlo
+    // mirando "subiendo…" otro minuto por un trabajo que ya no es la subida
+    // sería mentirle sobre qué está pasando. El recálculo se enseña aparte, con
+    // su propia barra, en la misma pantalla.
     setEtapa('hecho');
+    if (salida.some((r) => r.ok)) await recalcular();
+
+    // Hasta aquí no se recarga el tablero: así cuando vuelva a Resumen ya
+    // encuentra tanto las ventas nuevas como los resúmenes al día.
+    alImportar?.();
+  }
+
+  /**
+   * Recalcula los resúmenes mensuales, de uno en uno.
+   *
+   * Si uno falla, los demás SIGUEN. Antes de esto no había recálculo ninguno,
+   * así que dejar nueve al día y reportar el décimo es estrictamente mejor que
+   * abortar en el primer tropiezo y dejarlos todos viejos.
+   */
+  async function recalcular() {
+    setAgregados((a) => ({ ...a, corriendo: true, hechos: 0, actual: '',
+                           fallos: [], hecho: false }));
+    const fallos = [];
+    for (let i = 0; i < AGREGADOS.length; i++) {
+      const ag = AGREGADOS[i];
+      setAgregados((a) => ({ ...a, actual: ag.nombre, hechos: i }));
+      try {
+        await refrescarAgregado(ag.id);
+      } catch (e) {
+        fallos.push({ nombre: ag.nombre, error: e.message });
+        // Si falta la función, no tiene caso intentar las otras nueve: todas
+        // van a fallar igual y serían nueve renglones diciendo lo mismo.
+        if (e.faltaInstalar) {
+          setAgregados((a) => ({ ...a, corriendo: false, hechos: AGREGADOS.length,
+                                 actual: '', fallos, hecho: true }));
+          return;
+        }
+      }
+    }
+    let frescura = [];
+    try { frescura = await traerFrescura(); } catch { /* no es grave */ }
+    setAgregados({ corriendo: false, hechos: AGREGADOS.length, actual: '',
+                   fallos, hecho: true, frescura });
   }
 
   function reiniciar() {
@@ -355,6 +494,7 @@ export default function Importar({ perfil, esAncho, cobertura, alImportar }) {
       {/* ── elegir ── */}
       {etapa === 'elegir' && (
         <div style={rejilla(esAncho, '340px')}>
+          <Agregados estado={agregados} onRefrescar={recalcular} />
           <div style={tarjeta()}>
             <h2 style={{ fontSize: '17px', fontWeight: 600, marginBottom: '4px' }}>
               Subir ventas
@@ -767,7 +907,12 @@ export default function Importar({ perfil, esAncho, cobertura, alImportar }) {
             ))}
           </div>
 
-          <button onClick={reiniciar} style={boton()}>Subir otro archivo</button>
+          <Agregados estado={agregados} onRefrescar={recalcular} />
+
+          <button onClick={reiniciar} disabled={agregados.corriendo}
+                  style={{ ...boton(), ...(agregados.corriendo ? botonApagado : {}) }}>
+            {agregados.corriendo ? 'Recalculando resúmenes…' : 'Subir otro archivo'}
+          </button>
         </>
       )}
     </div>
