@@ -242,9 +242,9 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
             <b>El agregado mensual de guisados está vacío.</b> No es que no se
             hayan vendido: esta gráfica se alimenta de{' '}
             <code>dc_m_guisado_mes</code>, una vista materializada que hay que
-            refrescar. Corre <code>select dc_refrescar_agregados();</code> en
-            Supabase —o vuelve a importar— y aparece. El resto de esta pantalla
-            no depende de ella y sigue siendo correcto.
+            refrescar a mano. En el SQL Editor de Supabase:{' '}
+            <code>refresh materialized view dc_m_guisado_mes;</code> El resto de
+            esta pantalla no depende de ella y sigue siendo correcto.
           </div>
         ) : (
           <>
@@ -269,8 +269,9 @@ export default function Guisados({ rango, esAncho, guisadoMes, periodos }) {
             agregado mensual de guisados todavía no: esa vista se refresca
             aparte, no al importar. La gráfica los deja en hueco en vez de
             dibujarlos en cero, que sería decir que no se vendió nada. Para
-            llenarlos, corre <code>select dc_refrescar_agregados();</code> en
-            Supabase y dale a Refrescar aquí arriba.
+            llenarlos, corre{' '}
+            <code>refresh materialized view dc_m_guisado_mes;</code> en el SQL
+            Editor de Supabase y dale a Refrescar aquí arriba.
           </div>
         )}
       </Tarjeta>
