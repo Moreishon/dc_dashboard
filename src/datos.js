@@ -155,6 +155,72 @@ export async function importarMes({ periodo, archivo, detalle, mods, dia, qa }) 
   return data;
 }
 
+// ─── refrescar los agregados ─────────────────────────────────────────────────
+//
+// La mitad del tablero lee de tablas y la otra mitad de vistas materializadas.
+// Las tablas se actualizan al importar; las vistas, solo cuando alguien las
+// refresca. Durante meses nadie lo hizo —ni la base ni la app— y la brecha se
+// fue ensanchando sin que nada lo dijera: el Resumen enseñaba el mes nuevo y la
+// gráfica de guisados no lo conocía.
+//
+// Van de una en una y en este orden. De una en una porque PostgREST corta la
+// llamada que se pase del tiempo del rol, y diez refrescos juntos se pasan; una
+// sola casi nunca. En este orden porque las de extras leen de las anteriores:
+// refrescarlas antes las dejaría calculadas sobre precios viejos.
+
+/** Los agregados, en el orden en que hay que refrescarlos. */
+export const AGREGADOS = [
+  { id: 'producto', nombre: 'Productos por mes' },
+  { id: 'prod_guisado', nombre: 'Productos y guisados' },
+  { id: 'guisado', nombre: 'Guisados por mes' },
+  { id: 'modificador', nombre: 'Modificadores' },
+  { id: 'precios', nombre: 'Precios de lista' },
+  { id: 'extra_producto', nombre: 'Extras por producto' },
+  { id: 'extra_precio', nombre: 'Precio de cada extra' },
+  { id: 'extra_precio_gral', nombre: 'Precio general de extras' },
+  { id: 'extra_precio_usado', nombre: 'Precio vigente de extras' },
+  { id: 'extras_mes', nombre: 'Extras por mes' },
+];
+
+export async function refrescarAgregado(que) {
+  const { data, error } = await sb.rpc('dc_refrescar_agregados', { p_que: que });
+  if (error) {
+    const m = String(error.message || '');
+    // 57014 es el corte por tiempo. Hay que distinguirlo de un error de verdad:
+    // la vista no quedó rota, solo no terminó, y reintentarla suele bastar.
+    if (error.code === '57014' || /statement timeout|canceling statement/i.test(m)) {
+      const e = new Error('Tardó más de lo permitido y se cortó. Los datos no se ' +
+                          'dañaron; se puede volver a intentar.');
+      e.porTiempo = true;
+      throw e;
+    }
+    if (error.code === '42501' || /permiso|permission denied/i.test(m)) {
+      throw new Error('Tu usuario no tiene permiso para refrescar los agregados. ' +
+                      'Se necesita rol de administrador o gerente.');
+    }
+    if (/could not find the function|PGRST202/i.test(m) || error.code === 'PGRST202') {
+      const e = new Error('Falta correr 12_refrescar.sql en Supabase.');
+      e.faltaInstalar = true;
+      throw e;
+    }
+    throw new Error(m);
+  }
+  return data;
+}
+
+/**
+ * Qué tan atrasados van los agregados contra la tabla diaria.
+ * Devuelve [] si 12_refrescar.sql no se ha corrido: no saberlo no es un error,
+ * y la pantalla tiene que seguir funcionando.
+ */
+export async function traerFrescura() {
+  const { data, error } = await sb
+    .from('dc_v_frescura')
+    .select('agregado, mes_en_ventas, mes_en_agregado');
+  if (error) return [];
+  return data || [];
+}
+
 // ─── hasta cuándo llegan los datos ───────────────────────────────────────────
 
 /**
